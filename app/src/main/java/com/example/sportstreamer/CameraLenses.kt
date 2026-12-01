@@ -106,6 +106,20 @@ object CameraLenses {
     }.getOrNull()
 
     /**
+     * Id тыловой камеры, которую система открывает по умолчанию.
+     *
+     * Нужен, чтобы в настройках всегда был отмечен реальный пункт, а не пустой выбор.
+     */
+    fun defaultBackId(context: Context): String = runCatching {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return ""
+        manager.cameraIdList.firstOrNull { id ->
+            manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                CameraCharacteristics.LENS_FACING_BACK
+        } ?: ""
+    }.getOrElse { "" }
+
+    /**
      * Размер кадра, который выбранная камера действительно поддерживает.
      *
      * Широкая камера часто не умеет 1920x1080: без этой проверки `prepareVideo()` падает.

@@ -452,13 +452,17 @@ class SettingsPanel(
         binding.rgLens.removeAllViews()
         if (!hasChoice) return
 
+        // Пустое значение означает «как в системе»: отмечаем тыловую камеру по умолчанию,
+        // чтобы в настройках всегда был выбран конкретный пункт.
+        val checkedId = savedCameraId.ifBlank { CameraLenses.defaultBackId(context) }
+
         lenses.forEach { lens ->
             val button = com.google.android.material.radiobutton.MaterialRadioButton(context)
             button.id = android.view.View.generateViewId()
             button.text = lens.label
             button.textSize = 16f
             button.tag = lens.id
-            button.isChecked = lens.id == savedCameraId
+            button.isChecked = lens.id == checkedId
             button.setOnCheckedChangeListener { _, checked -> if (checked) persistSettings() }
             binding.rgLens.addView(button)
         }
