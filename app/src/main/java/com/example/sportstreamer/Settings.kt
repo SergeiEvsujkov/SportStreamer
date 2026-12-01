@@ -28,6 +28,12 @@ data class SettingsLoc(
      * без просадок качества на кратковременных всплесках.
      */
     val adaptiveBitrate: Boolean = true,
+    /**
+     * Выбранный объектив: id камеры из [CameraLenses].
+     *
+     * Пустая строка — камера по умолчанию, как было до появления выбора.
+     */
+    val cameraId: String = "",
     /** Разрешение эфира: [StreamResolution.HD720] или [StreamResolution.FULL_HD]. */
     val streamHeight: Int = StreamResolution.FULL_HD,
     /** Битрейт записи в память, Мбит/с: 1, 3 или 5. Действует, когда трансляция выключена. */
@@ -76,6 +82,7 @@ object SettingsRepository {
     private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
     private const val KEY_SPLIT_MINUTES = "split_minutes"
     private const val KEY_STREAM_HEIGHT = "stream_height"
+    private const val KEY_CAMERA_ID = "camera_id"
     private const val KEY_ADAPTIVE_BITRATE = "adaptive_bitrate"
     private const val KEY_RECORD_BITRATE = "record_bitrate_mbps"
     private const val KEY_START_MODE = "start_mode"
@@ -123,6 +130,7 @@ object SettingsRepository {
             splitMinutes = prefs.getInt(KEY_SPLIT_MINUTES, RecordingParts.NO_SPLIT),
             recordBitrateMbps = prefs.getInt(KEY_RECORD_BITRATE, RecordingBitrate.DEFAULT_MBPS),
             adaptiveBitrate = prefs.getBoolean(KEY_ADAPTIVE_BITRATE, true),
+            cameraId = prefs.getString(KEY_CAMERA_ID, "").orEmpty(),
             streamHeight = StreamResolution.sanitize(
                 prefs.getInt(KEY_STREAM_HEIGHT, StreamResolution.FULL_HD)
             ),
@@ -149,6 +157,7 @@ object SettingsRepository {
             .putInt(KEY_SPLIT_MINUTES, settings.splitMinutes)
             .putInt(KEY_RECORD_BITRATE, settings.recordBitrateMbps)
             .putInt(KEY_STREAM_HEIGHT, StreamResolution.sanitize(settings.streamHeight))
+            .putString(KEY_CAMERA_ID, settings.cameraId)
             .putBoolean(KEY_ADAPTIVE_BITRATE, settings.adaptiveBitrate)
             .putInt(KEY_THEME_MODE, settings.themeMode)
             .putBoolean(KEY_VIDEO_STABILIZATION, settings.videoStabilization)

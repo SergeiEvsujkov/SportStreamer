@@ -1311,6 +1311,14 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         // Оно общее для эфира и записи — и при эфире с записью, и при записи без эфира.
         val videoHeight = StreamResolution.sanitize(settings.streamHeight)
         val videoWidth = StreamResolution.width(videoHeight)
+        // Широкая камера может не поддерживать выбранное разрешение — берём ближайшее
+        // поддерживаемое, иначе prepareVideo() падает на чужом профиле.
+        val lensSize = CameraLenses.supportedSize(this, settings.cameraId, videoWidth, videoHeight)
+        val encodeWidth = lensSize.width
+        val encodeHeight = lensSize.height
+        if (encodeWidth != videoWidth || encodeHeight != videoHeight) {
+            Log.i(TAG, "Объектив поддерживает ${encodeWidth}x${encodeHeight} вместо ${videoWidth}x${videoHeight}")
+        }
         dualEncodersActive = false
         // Потолок зависит от разрешения эфира: 720p не нужны 1080p-мегабиты,
         // а каждый лишний мегабит — это лишний нагрев телефона.
@@ -1337,8 +1345,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             )
 
             forStream -> camera.prepareVideo(
-                videoWidth,
-                videoHeight,
+                encodeWidth,
+                encodeHeight,
                 StreamConfig.FPS,
                 streamBitrate,
                 StreamConfig.IFRAME_INTERVAL_SECONDS,
@@ -1348,8 +1356,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             )
 
             else -> camera.prepareVideo(
-                videoWidth,
-                videoHeight,
+                encodeWidth,
+                encodeHeight,
                 StreamConfig.FPS,
                 recordBitrate,
                 StreamConfig.IFRAME_INTERVAL_SECONDS,
@@ -1364,7 +1372,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             TAG,
             if (dual) {
                 "prepareEncoders (${if (forStream) "эфир" else "запись"}): " +
-                    "эфир ${videoWidth}x${videoHeight} " +
+                    "эфир ${encodeWidth}x${encodeHeight} " +
                     "${streamBitrate / 1000} кбит/с + запись " +
                     "${StreamConfig.RECORD_WIDTH}x${StreamConfig.RECORD_HEIGHT} " +
                     "${recordBitrate / 1000} кбит/с (отдельные энкодеры)"
@@ -1402,6 +1410,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             overlay?.invalidate()
             camera.startPreview()
             previewRunning = true
+            // Объектив выбираем до зума и стабилизации: у другой камеры свои диапазоны.
+            applyPreferredLens(camera)
             applyZoom()   // камера открылась заново — возвращаем прежний зум
             applyVideoStabilization()   // и настройку стабилизации
             applyExposure()             // и автоэкспозицию с поправкой яркости
@@ -1627,6 +1637,32 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         if (next != currentZoom) {
             currentZoom = next
             applyZoom()
+        }
+    }
+
+    /**
+     * Открывает выбранный в настройках объектив.
+     *
+     * Переключение возможно только на старте: `switchCamera()` пересоздаёт камеру,
+     * а на ходу это оборвало бы запись. Физическая камера логической открывается
+     * отдельным методом библиотеки.
+     */
+    private fun applyPreferredLens(camera: RtmpCamera2) {
+        val wanted = settings.cameraId
+        if (wanted.isBlank()) return
+        if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return
+
+        val lens = CameraLenses.backLenses(this).firstOrNull { it.id == wanted }
+        if (lens == null) {
+            Log.w(TAG, "Выбранный объектив $wanted не найден — остаёмся на текущем")
+            return
+        }
+        try {
+            if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
+            currentZoom = 1f
+            Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось открыть объектив $wanted — остаёмся на текущем", e)
         }
     }
 

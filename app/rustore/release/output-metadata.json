@@ -11,8 +11,8 @@
       "type": "SINGLE",
       "filters": [],
       "attributes": [],
-      "versionCode": 4,
-      "versionName": "1.4-rustore",
+      "versionCode": 5,
+      "versionName": "1.5-rustore",
       "outputFile": "app-rustore-release.apk"
     }
   ],

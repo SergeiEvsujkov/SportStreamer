@@ -423,6 +423,8 @@ class SettingsPanel(
         binding.switchAdaptiveBitrate.isChecked = settings.adaptiveBitrate
         binding.switchAdaptiveBitrate.setOnCheckedChangeListener { _, _ -> persistSettings() }
 
+        setupLensPicker(settings.cameraId)
+
         binding.switchStabilization.isChecked = settings.videoStabilization
         binding.switchAutoExposure.isChecked = settings.autoExposure
         binding.brightnessSlider.value = settings.exposureCompensation.toFloat()
@@ -434,6 +436,41 @@ class SettingsPanel(
         } else {
             binding.rbBestOfThree.isChecked = true
         }
+    }
+
+    /**
+     * Список объективов строится программно: на разных телефонах их разное количество.
+     * Если тыловая камера одна — блок целиком скрыт, настройка ничего не меняет.
+     */
+    private fun setupLensPicker(savedCameraId: String) {
+        val lenses = CameraLenses.backLenses(context)
+        val hasChoice = lenses.size >= 2
+        binding.lensLabel.isVisible = hasChoice
+        binding.rgLens.isVisible = hasChoice
+        binding.lensHint.isVisible = hasChoice
+        binding.rgLens.removeAllViews()
+        if (!hasChoice) return
+
+        lenses.forEach { lens ->
+            val button = com.google.android.material.radiobutton.MaterialRadioButton(context)
+            button.id = android.view.View.generateViewId()
+            button.text = lens.label
+            button.textSize = 16f
+            button.tag = lens.id
+            button.isChecked = lens.id == savedCameraId
+            button.setOnCheckedChangeListener { _, checked -> if (checked) persistSettings() }
+            binding.rgLens.addView(button)
+        }
+    }
+
+    /** Id выбранного объектива или пустая строка, если выбор недоступен. */
+    private fun selectedLensId(): String {
+        for (index in 0 until binding.rgLens.childCount) {
+            val child = binding.rgLens.getChildAt(index)
+            val radio = child as? android.widget.RadioButton ?: continue
+            if (radio.isChecked) return radio.tag as? String ?: ""
+        }
+        return ""
     }
 
     private fun restoreColorSelection() {
@@ -499,6 +536,7 @@ class SettingsPanel(
                     binding.rbBitrate3.isChecked -> 3
                     else -> RecordingBitrate.DEFAULT_MBPS
                 },
+                cameraId = selectedLensId(),
                 adaptiveBitrate = binding.switchAdaptiveBitrate.isChecked,
                 streamHeight = if (binding.rbRes720.isChecked) {
                     StreamResolution.HD720
