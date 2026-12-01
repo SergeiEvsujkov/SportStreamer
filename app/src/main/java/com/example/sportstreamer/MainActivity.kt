@@ -253,6 +253,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
 
         settings = SettingsRepository.load(this)
         engine = ScoreEngine(settings.setsToWin)
+        resetFrontLensOnStartup()
         savedInstanceState?.let(::restoreMatchState)
         bitrateAdapter = BitrateAdapter()
 
@@ -1417,7 +1418,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             // startPreview() поднимает новый GL-контекст: фильтры оверлея в нём отсутствуют,
             // а признак «подключён» остался с прошлого раза. Без сброса attach() ничего не добавит.
             overlay?.invalidate()
-            camera.startPreview()
+            // Стартуем всегда с тыловой камеры: фронтальную пользователь выбирает вручную
+            // уже в работающем приложении, иначе после перезапуска можно получить неожиданный ракурс.
+            camera.startPreview(com.pedro.encoder.input.video.CameraHelper.Facing.BACK)
             previewRunning = true
             applyZoom()   // камера открылась заново — возвращаем прежний зум
             applyVideoStabilization()   // и настройку стабилизации
@@ -1645,6 +1648,23 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             currentZoom = next
             applyZoom()
         }
+    }
+
+    /**
+     * При запуске объектив всегда тыловой.
+     *
+     * Если в настройках осталась фронтальная камера, сбрасываем выбор на основную —
+     * иначе после перезапуска приложение открывалось бы «не туда».
+     */
+    private fun resetFrontLensOnStartup() {
+        val saved = settings.cameraId
+        if (saved.isBlank()) return
+        val lens = CameraLenses.availableLenses(this).firstOrNull { it.id == saved } ?: return
+        if (lens.facing != android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) return
+
+        settings = settings.copy(cameraId = "")
+        SettingsRepository.save(this, settings)
+        Log.i(TAG, "Объектив при запуске: сброшен на основную камеру")
     }
 
     /**
