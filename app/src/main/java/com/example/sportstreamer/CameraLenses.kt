@@ -28,7 +28,9 @@ object CameraLenses {
         /** Горизонтальный угол обзора в градусах. */
         val fovDegrees: Int,
         /** Физическая камера внутри логической — открывается другим методом. */
-        val physical: Boolean
+        val physical: Boolean,
+        /** Направление камеры: тыловая или фронтальная. */
+        val facing: Int
     )
 
     /**
@@ -63,7 +65,7 @@ object CameraLenses {
                             .getOrNull() ?: continue
                         val degrees = fovOf(physicalChars)?.toInt() ?: continue
                         if (seen.add("p$physicalId")) {
-                            back += Lens(physicalId, "", degrees, physical = true)
+                            back += Lens(physicalId, "", degrees, true, CameraCharacteristics.LENS_FACING_BACK)
                         }
                     }
                 }
@@ -71,7 +73,7 @@ object CameraLenses {
                 val degrees = fovOf(chars)?.toInt() ?: continue
                 Log.i(TAG, "камера $id: лицо=$facing, угол=${degrees}°, физических=${chars.physicalCameraIds.size}")
                 if (seen.add(id)) {
-                    val lens = Lens(id, "", degrees, physical = false)
+                    val lens = Lens(id, "", degrees, false, facing ?: CameraCharacteristics.LENS_FACING_BACK)
                     if (isBack) back += lens else front += lens
                 }
             }

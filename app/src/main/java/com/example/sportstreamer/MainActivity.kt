@@ -1419,8 +1419,6 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             overlay?.invalidate()
             camera.startPreview()
             previewRunning = true
-            // Объектив выбираем до зума и стабилизации: у другой камеры свои диапазоны.
-            applyPreferredLens(camera)
             applyZoom()   // камера открылась заново — возвращаем прежний зум
             applyVideoStabilization()   // и настройку стабилизации
             applyExposure()             // и автоэкспозицию с поправкой яркости
@@ -1678,31 +1676,38 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             return
         }
 
+        // Переключаемся штатным способом библиотеки — через направление камеры.
+        // switchCamera(id) на этом устройстве оставлял GL остановленным: чёрный кадр.
+        val facing = if (lens.facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT) {
+            com.pedro.encoder.input.video.CameraHelper.Facing.FRONT
+        } else {
+            com.pedro.encoder.input.video.CameraHelper.Facing.BACK
+        }
+
         lensSwitching = true
         lensExecutor.execute {
             try {
                 camera.stopPreview()
-                if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
-                handler.post {
-                    lensSwitching = false
-                    currentZoom = 1f
-                    Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
-                    // После смены камеры GL может остаться остановленным, хотя библиотека
-                    // сообщает о работающем превью. Гасим и поднимаем его заново —
-                    // только так кадр и оверлей возвращаются вместе.
-                    previewRunning = false
-                    try {
-                        camera.stopPreview()
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Не удалось остановить превью после смены объектива", e)
-                    }
-                    ensurePreview(camera)
-                }
             } catch (e: Exception) {
-                handler.post {
-                    lensSwitching = false
-                    Log.w(TAG, "Не удалось открыть объектив $wanted — останемся на текущем", e)
-                }
+                Log.w(TAG, "Не удалось остановить превью перед сменой объектива", e)
+            }
+            val started = try {
+                camera.startPreview(facing)
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Не удалось запустить превью на выбранной камере", e)
+                false
+            }
+            handler.post {
+                lensSwitching = false
+                previewRunning = camera.isOnPreview
+                currentZoom = 1f
+                Log.i(TAG, "Объектив: ${lens.label} (facing=$facing, запуск=$started)")
+                overlay?.invalidate()
+                attachOverlayWhenGlReady()
+                applyZoom()
+                applyVideoStabilization()
+                applyExposure()
             }
         }
     }
