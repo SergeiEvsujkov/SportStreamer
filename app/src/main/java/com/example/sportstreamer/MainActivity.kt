@@ -1422,6 +1422,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             // уже в работающем приложении, иначе после перезапуска можно получить неожиданный ракурс.
             camera.startPreview(com.pedro.encoder.input.video.CameraHelper.Facing.BACK)
             previewRunning = true
+            applyCameraFlip(camera)
             applyZoom()   // камера открылась заново — возвращаем прежний зум
             applyVideoStabilization()   // и настройку стабилизации
             applyExposure()             // и автоэкспозицию с поправкой яркости
@@ -1651,6 +1652,35 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     }
 
     /**
+     * Отражение картинки камеры.
+     *
+     * Фронтальная камера на этом устройстве отдаёт зеркальный кадр. Отражаем его
+     * средствами GL — на оверлей это не влияет, потому что флип применяется к камере
+     * до наложения фильтров.
+     */
+    private fun applyCameraFlip(camera: RtmpCamera2) {
+        val lens = CameraLenses.availableLenses(this).firstOrNull { it.id == settings.cameraId }
+        val front = lens?.facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+        try {
+            // Метод живёт на рендере, но его тип не входит в публичный API библиотеки,
+            // поэтому вызываем через рефлексию: при наличии — отработает, иначе просто лог.
+            val gl = camera.glInterface
+            val method = gl.javaClass.methods.firstOrNull {
+                it.name == "setCameraFlip" && it.parameterTypes.size == 2 &&
+                    it.parameterTypes.all { p -> p == java.lang.Boolean.TYPE }
+            }
+            if (method != null) {
+                method.invoke(gl, front, false)
+                Log.i(TAG, "Отражение камеры: " + if (front) "включено" else "выключено")
+            } else {
+                Log.w(TAG, "Библиотека не даёт управлять отражением камеры")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось настроить отражение камеры", e)
+        }
+    }
+
+    /**
      * При запуске объектив всегда тыловой.
      *
      * Если в настройках осталась фронтальная камера, сбрасываем выбор на основную —
@@ -1723,6 +1753,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                 previewRunning = camera.isOnPreview
                 currentZoom = 1f
                 Log.i(TAG, "Объектив: ${lens.label} (facing=$facing, запуск=$started)")
+                applyCameraFlip(camera)
                 overlay?.invalidate()
                 attachOverlayWhenGlReady()
                 applyZoom()
