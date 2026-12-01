@@ -1724,6 +1724,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
      * Всё выполняется в фоновом потоке: открытие и закрытие камеры занимают секунды,
      * и на главном потоке это давало ANR.
      */
+    /**
+     * Переключает камеру на выбранный объектив.
+     *
+     * Открытие и закрытие камеры — в фоновом потоке (на главном это давало ANR),
+     * а запуск превью — на главном: `startPreview()` работает с SurfaceView,
+     * и вызов из фонового потока давал неверную ориентацию кадра.
+     */
     private fun applyPreferredLens(camera: RtmpCamera2) {
         val wanted = settings.cameraId
         if (wanted.isBlank() || lensSwitching) return
@@ -1740,6 +1747,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
 
         val defaultBackId = CameraLenses.defaultBackId(this)
+        val isFront = lens.facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+        val isDefaultBack = lens.id == defaultBackId
+        val facing = if (isFront) {
+            com.pedro.encoder.input.video.CameraHelper.Facing.FRONT
+        } else {
+            com.pedro.encoder.input.video.CameraHelper.Facing.BACK
+        }
 
         lensSwitching = true
         lensExecutor.execute {
@@ -1749,21 +1763,39 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                 Log.w(TAG, "Не удалось остановить превью перед сменой объектива", e)
             }
 
-            val started = when {
-                lens.facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT ->
-                    tryStartPreview(camera, com.pedro.encoder.input.video.CameraHelper.Facing.FRONT)
-
-                lens.id == defaultBackId ->
-                    tryStartPreview(camera, com.pedro.encoder.input.video.CameraHelper.Facing.BACK)
-
-                else -> openLensById(camera, lens)
+            // Широкие и внешние открываем по id, остальные — по направлению.
+            if (!isFront && !isDefaultBack) {
+                try {
+                    if (lens.physical) camera.openPhysicalCamera(lens.id) else camera.switchCamera(lens.id)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Не удалось открыть объектив ${lens.id} по id", e)
+                }
             }
 
             handler.post {
+                val started = if (!isFront && !isDefaultBack) {
+                    val openedId = runCatching { camera.currentCameraId }.getOrNull()
+                    if (openedId == lens.id) startPreviewMain(camera, null) else false
+                } else {
+                    startPreviewMain(camera, facing)
+                }
+
+                val active = started && camera.isOnPreview
                 lensSwitching = false
                 currentZoom = 1f
-                previewRunning = camera.isOnPreview
-                Log.i(TAG, "Объектив: ${lens.label} (id=${lens.id}, запуск=$started)")
+                previewRunning = active
+                Log.i(TAG, "Объектив: ${lens.label} (id=${lens.id}, запуск=$started, активно=$active)")
+
+                if (!active && !isDefaultBack && !isFront) {
+                    // Откат: id-путь не сработал, возвращаемся на тыловую камеру.
+                    Log.w(TAG, "Объектив по id не открылся — откат на тыловую")
+                    val fallback = startPreviewMain(
+                        camera,
+                        com.pedro.encoder.input.video.CameraHelper.Facing.BACK
+                    )
+                    previewRunning = fallback && camera.isOnPreview
+                }
+
                 applyCameraFlip(camera)
                 overlay?.invalidate()
                 attachOverlayWhenGlReady()
@@ -1774,47 +1806,21 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
     }
 
-    /** Запуск превью на выбранном направлении; false — библиотека отказала. */
-    private fun tryStartPreview(
+    /**
+     * Запуск превью на главном потоке.
+     *
+     * [facing] = null — открыть камеру, которая уже выбрана по id: библиотека стартует
+     * на текущем cameraId, а не переключается по направлению.
+     */
+    private fun startPreviewMain(
         camera: RtmpCamera2,
-        facing: com.pedro.encoder.input.video.CameraHelper.Facing
+        facing: com.pedro.encoder.input.video.CameraHelper.Facing?
     ): Boolean = try {
-        camera.startPreview(facing)
+        if (facing == null) camera.startPreview() else camera.startPreview(facing)
         true
     } catch (e: Exception) {
-        Log.e(TAG, "Не удалось запустить превью на направлении $facing", e)
+        Log.e(TAG, "Не удалось запустить превью (facing=$facing)", e)
         false
-    }
-
-    /**
-     * Открывает камеру по id — так доступны широкоугольные и внешние USB-модули.
-     *
-     * `switchCamera()` на части устройств оставляет GL остановленным, поэтому проверяем
-     * результат и при неудаче возвращаемся на тыловую камеру.
-     */
-    private fun openLensById(camera: RtmpCamera2, lens: CameraLenses.Lens): Boolean {
-        val opened = try {
-            if (lens.physical) camera.openPhysicalCamera(lens.id) else camera.switchCamera(lens.id)
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Не удалось открыть объектив ${lens.id} по id", e)
-            false
-        }
-
-        if (opened) {
-            if (!camera.isOnPreview) {
-                try {
-                    camera.startPreview()
-                } catch (e: Exception) {
-                    Log.e(TAG, "Не удалось запустить превью после открытия по id", e)
-                }
-            }
-            val openedId = runCatching { camera.currentCameraId }.getOrNull()
-            if (openedId == lens.id && camera.isOnPreview) return true
-            Log.w(TAG, "Камера по id не открылась (текущая=$openedId) — откат на тыловую")
-        }
-
-        return tryStartPreview(camera, com.pedro.encoder.input.video.CameraHelper.Facing.BACK)
     }
 
     /**
