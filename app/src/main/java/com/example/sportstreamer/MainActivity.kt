@@ -1652,7 +1652,7 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         if (wanted.isBlank()) return
         if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return
 
-        val lens = CameraLenses.backLenses(this).firstOrNull { it.id == wanted }
+        val lens = CameraLenses.availableLenses(this).firstOrNull { it.id == wanted }
         if (lens == null) {
             Log.w(TAG, "Выбранный объектив $wanted не найден — остаёмся на текущем")
             return

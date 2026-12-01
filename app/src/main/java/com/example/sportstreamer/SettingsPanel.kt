@@ -443,7 +443,8 @@ class SettingsPanel(
      * Если тыловая камера одна — блок целиком скрыт, настройка ничего не меняет.
      */
     private fun setupLensPicker(savedCameraId: String) {
-        val lenses = CameraLenses.backLenses(context)
+        val lenses = CameraLenses.availableLenses(context)
+        android.util.Log.i("SettingsPanel", "объективы для выбора: " + lenses.joinToString { it.label })
         val hasChoice = lenses.size >= 2
         binding.lensLabel.isVisible = hasChoice
         binding.rgLens.isVisible = hasChoice

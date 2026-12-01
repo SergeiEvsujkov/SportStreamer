@@ -32,39 +32,47 @@ object CameraLenses {
     )
 
     /**
-     * Тыловые объективы, отсортированные от самого широкого.
+     * Доступные объективы: тыловые от самого широкого, затем фронтальная.
      *
      * Пустой список означает, что перечисление недоступно; один элемент — выбора нет.
      */
-    fun backLenses(context: Context): List<Lens> {
+    fun availableLenses(context: Context): List<Lens> {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
             ?: return emptyList()
 
-        val found = mutableListOf<Lens>()
-        val seenFov = mutableSetOf<Int>()
+        val back = mutableListOf<Lens>()
+        val front = mutableListOf<Lens>()
+        val seen = mutableSetOf<String>()
 
         try {
+            Log.i(TAG, "список камер: ${manager.cameraIdList.joinToString()}")
             for (id in manager.cameraIdList) {
-                val chars = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
-                if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
-                    continue
-                }
+                val chars = runCatching { manager.getCameraCharacteristics(id) }
+                    .onFailure { Log.w(TAG, "характеристики камеры $id недоступны", it) }
+                    .getOrNull() ?: continue
+
+                val facing = chars.get(CameraCharacteristics.LENS_FACING)
+                val isBack = facing == CameraCharacteristics.LENS_FACING_BACK
+                val isFront = facing == CameraCharacteristics.LENS_FACING_FRONT
+                if (!isBack && !isFront) continue
 
                 // Если камера логическая, её модули доступны как физические камеры.
-                for (physicalId in chars.physicalCameraIds) {
-                    val physicalChars = runCatching { manager.getCameraCharacteristics(physicalId) }
-                        .getOrNull() ?: continue
-                    val fov = fovOf(physicalChars) ?: continue
-                    val degrees = fov.toInt()
-                    if (seenFov.add(degrees)) {
-                        found += Lens(physicalId, "", degrees, physical = true)
+                if (isBack) {
+                    for (physicalId in chars.physicalCameraIds) {
+                        val physicalChars = runCatching { manager.getCameraCharacteristics(physicalId) }
+                            .getOrNull() ?: continue
+                        val degrees = fovOf(physicalChars)?.toInt() ?: continue
+                        if (seen.add("p$physicalId")) {
+                            back += Lens(physicalId, "", degrees, physical = true)
+                        }
                     }
                 }
 
-                val fov = fovOf(chars) ?: continue
-                val degrees = fov.toInt()
-                if (seenFov.add(degrees)) {
-                    found += Lens(id, "", degrees, physical = false)
+                val degrees = fovOf(chars)?.toInt() ?: continue
+                Log.i(TAG, "камера $id: лицо=$facing, угол=${degrees}°, физических=${chars.physicalCameraIds.size}")
+                if (seen.add(id)) {
+                    val lens = Lens(id, "", degrees, physical = false)
+                    if (isBack) back += lens else front += lens
                 }
             }
         } catch (e: Exception) {
@@ -72,12 +80,15 @@ object CameraLenses {
             return emptyList()
         }
 
-        return found
-            .sortedByDescending { it.fovDegrees }
-            .mapIndexed { index, lens -> lens.copy(label = labelFor(index, lens.fovDegrees)) }
+        val ordered = back.sortedByDescending { it.fovDegrees }
+            .mapIndexed { index, lens -> lens.copy(label = backLabelFor(index, lens.fovDegrees)) } +
+            front.map { lens -> lens.copy(label = "Фронтальная (${lens.fovDegrees}°)") }
+
+        Log.i(TAG, "итог: ${ordered.map { it.id + "=" + it.label }}")
+        return ordered
     }
 
-    private fun labelFor(index: Int, fov: Int): String = when (index) {
+    private fun backLabelFor(index: Int, fov: Int): String = when (index) {
         0 -> "Широкая ($fov°)"
         1 -> "Основная ($fov°)"
         else -> "Объектив ${index + 1} ($fov°)"
