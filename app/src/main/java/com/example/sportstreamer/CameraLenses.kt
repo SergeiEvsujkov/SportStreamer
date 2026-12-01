@@ -44,6 +44,7 @@ object CameraLenses {
 
         val back = mutableListOf<Lens>()
         val front = mutableListOf<Lens>()
+        val external = mutableListOf<Lens>()
         val seen = mutableSetOf<String>()
 
         try {
@@ -56,7 +57,8 @@ object CameraLenses {
                 val facing = chars.get(CameraCharacteristics.LENS_FACING)
                 val isBack = facing == CameraCharacteristics.LENS_FACING_BACK
                 val isFront = facing == CameraCharacteristics.LENS_FACING_FRONT
-                if (!isBack && !isFront) continue
+                val isExternal = facing == CameraCharacteristics.LENS_FACING_EXTERNAL
+                if (!isBack && !isFront && !isExternal) continue
 
                 // Если камера логическая, её модули доступны как физические камеры.
                 if (isBack) {
@@ -70,11 +72,15 @@ object CameraLenses {
                     }
                 }
 
-                val degrees = fovOf(chars)?.toInt() ?: continue
+                val degrees = fovOf(chars)?.toInt() ?: 0
                 Log.i(TAG, "камера $id: лицо=$facing, угол=${degrees}°, физических=${chars.physicalCameraIds.size}")
                 if (seen.add(id)) {
                     val lens = Lens(id, "", degrees, false, facing ?: CameraCharacteristics.LENS_FACING_BACK)
-                    if (isBack) back += lens else front += lens
+                    when {
+                        isBack -> back += lens
+                        isFront -> front += lens
+                        else -> external += lens
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -84,7 +90,10 @@ object CameraLenses {
 
         val ordered = back.sortedByDescending { it.fovDegrees }
             .mapIndexed { index, lens -> lens.copy(label = backLabelFor(index, lens.fovDegrees)) } +
-            front.map { lens -> lens.copy(label = "Фронтальная (${lens.fovDegrees}°)") }
+            front.map { lens -> lens.copy(label = "Фронтальная (${lens.fovDegrees}°)") } +
+            external.map { lens ->
+                lens.copy(label = if (lens.fovDegrees > 0) "Внешняя (${lens.fovDegrees}°)" else "Внешняя USB")
+            }
 
         Log.i(TAG, "итог: ${ordered.map { it.id + "=" + it.label }}")
         return ordered
