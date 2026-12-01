@@ -88,8 +88,11 @@ object CameraLenses {
             return emptyList()
         }
 
-        val ordered = back.sortedByDescending { it.fovDegrees }
-            .mapIndexed { index, lens -> lens.copy(label = backLabelFor(index, lens.fovDegrees)) } +
+        val sortedBack = back.sortedByDescending { it.fovDegrees }
+        val ordered = sortedBack
+            .mapIndexed { index, lens ->
+                lens.copy(label = backLabelFor(index, sortedBack.size, lens.fovDegrees))
+            } +
             front.map { lens -> lens.copy(label = "Фронтальная (${lens.fovDegrees}°)") } +
             external.map { lens ->
                 lens.copy(label = if (lens.fovDegrees > 0) "Внешняя (${lens.fovDegrees}°)" else "Внешняя USB")
@@ -99,9 +102,16 @@ object CameraLenses {
         return ordered
     }
 
-    private fun backLabelFor(index: Int, fov: Int): String = when (index) {
-        0 -> "Широкая ($fov°)"
-        1 -> "Основная ($fov°)"
+    /**
+     * Подпись тыловой камеры.
+     *
+     * Если тыловая одна — это просто основная. Когда их несколько, самая широкая
+     * по углу становится «Широкой», следующая — «Основной».
+     */
+    private fun backLabelFor(index: Int, count: Int, fov: Int): String = when {
+        count <= 1 -> "Основная ($fov°)"
+        index == 0 -> "Широкая ($fov°)"
+        index == 1 -> "Основная ($fov°)"
         else -> "Объектив ${index + 1} ($fov°)"
     }
 
