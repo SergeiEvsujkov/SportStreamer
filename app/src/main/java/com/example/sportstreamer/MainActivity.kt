@@ -1670,7 +1670,9 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                     it.parameterTypes.all { p -> p == java.lang.Boolean.TYPE }
             }
             if (method != null) {
-                method.invoke(gl, front, false)
+                // Порядок параметров — (вертикаль, горизонталь): нам нужно только
+                // горизонтальное отражение, вертикальное переворачивает кадр вверх ногами.
+                method.invoke(gl, false, front)
                 Log.i(TAG, "Отражение камеры: " + if (front) "включено" else "выключено")
             } else {
                 Log.w(TAG, "Библиотека не даёт управлять отражением камеры")
