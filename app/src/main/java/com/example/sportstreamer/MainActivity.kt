@@ -939,10 +939,8 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         }
         if (previewRunning) {
             // Объектив мог быть изменён в настройках: применяем до стабилизации и экспозиции.
-            if (camera != null && applyPreferredLens(camera)) {
-                // switchCamera() пересобрал GL — оверлей подключаем заново.
-                overlay?.invalidate()
-            }
+            // Внутри уже выполнены стоп превью, смена камеры и повторное подключение оверлея.
+            if (camera != null) applyPreferredLens(camera)
             attachOverlayWhenGlReady()
             applyVideoStabilization()
             applyExposure()
@@ -1668,10 +1666,27 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             Log.w(TAG, "Выбранный объектив $wanted не найден — останемся на текущем")
             return false
         }
+
+        // switchCamera() сам превью не поднимает: после него кадр остаётся чёрным.
+        // Гасим превью, меняем камеру и поднимаем его нашим проверенным путём.
+        try {
+            camera.stopPreview()
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось остановить превью перед сменой объектива", e)
+        }
+        previewRunning = false
+
         return try {
             if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
             currentZoom = 1f
             Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
+            previewRunning = camera.isOnPreview
+            if (!previewRunning) {
+                ensurePreview(camera)
+            } else {
+                overlay?.invalidate()
+                attachOverlayWhenGlReady()
+            }
             true
         } catch (e: Exception) {
             Log.w(TAG, "Не удалось открыть объектив $wanted — останемся на текущем", e)
@@ -2638,6 +2653,5 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         const val STATE_AWAITING_NEXT = "state_awaiting_next_set"
     }
 }
-
 
 
