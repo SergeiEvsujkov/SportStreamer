@@ -1687,17 +1687,16 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
                     lensSwitching = false
                     currentZoom = 1f
                     Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
-                    if (camera.isOnPreview) {
-                        previewRunning = true
-                        overlay?.invalidate()
-                        attachOverlayWhenGlReady()
-                        applyZoom()
-                        applyVideoStabilization()
-                        applyExposure()
-                    } else {
-                        previewRunning = false
-                        ensurePreview(camera)
+                    // После смены камеры GL может остаться остановленным, хотя библиотека
+                    // сообщает о работающем превью. Гасим и поднимаем его заново —
+                    // только так кадр и оверлей возвращаются вместе.
+                    previewRunning = false
+                    try {
+                        camera.stopPreview()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Не удалось остановить превью после смены объектива", e)
                     }
+                    ensurePreview(camera)
                 }
             } catch (e: Exception) {
                 handler.post {
