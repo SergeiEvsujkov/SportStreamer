@@ -53,6 +53,12 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
     private lateinit var binding: ActivityMainBinding
     private lateinit var settings: SettingsLoc
     private lateinit var engine: ScoreEngine
+    /** Идёт переключение объектива: вторую смену не запускаем. */
+    private var lensSwitching = false
+
+    /** Фоновый поток для открытия/закрытия камеры: на главном это давало ANR. */
+    private val lensExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     private lateinit var bitrateAdapter: BitrateAdapter
 
     /** Фактический битрейт эфира в кбит/с: его показывает пульт. */
@@ -1650,47 +1656,55 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
      * а на ходу это оборвало бы запись. Физическая камера логической открывается
      * отдельным методом библиотеки.
      */
-    private fun applyPreferredLens(camera: RtmpCamera2): Boolean {
+    /**
+     * Переключает камеру на выбранный объектив.
+     *
+     * Работа идёт в фоновом потоке: открытие и закрытие камеры занимают секунды,
+     * и на главном потоке это давало ANR «Input dispatching timed out».
+     * После смены превью поднимается на главном потоке нашим обычным путём.
+     */
+    private fun applyPreferredLens(camera: RtmpCamera2) {
         val wanted = settings.cameraId
-        if (wanted.isBlank()) return false
-        if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return false
-
-        // На ходу камеру не меняем: пересборка конвейера рвёт эфир и запись.
+        if (wanted.isBlank() || lensSwitching) return
+        if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return
         if (camera.isStreaming || isRecordingNow) {
             Log.i(TAG, "Объектив $wanted применим при следующем запуске сессии")
-            return false
+            return
         }
 
         val lens = CameraLenses.availableLenses(this).firstOrNull { it.id == wanted }
         if (lens == null) {
             Log.w(TAG, "Выбранный объектив $wanted не найден — останемся на текущем")
-            return false
+            return
         }
 
-        // switchCamera() сам превью не поднимает: после него кадр остаётся чёрным.
-        // Гасим превью, меняем камеру и поднимаем его нашим проверенным путём.
-        try {
-            camera.stopPreview()
-        } catch (e: Exception) {
-            Log.w(TAG, "Не удалось остановить превью перед сменой объектива", e)
-        }
-        previewRunning = false
-
-        return try {
-            if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
-            currentZoom = 1f
-            Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
-            previewRunning = camera.isOnPreview
-            if (!previewRunning) {
-                ensurePreview(camera)
-            } else {
-                overlay?.invalidate()
-                attachOverlayWhenGlReady()
+        lensSwitching = true
+        lensExecutor.execute {
+            try {
+                camera.stopPreview()
+                if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
+                handler.post {
+                    lensSwitching = false
+                    currentZoom = 1f
+                    Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
+                    if (camera.isOnPreview) {
+                        previewRunning = true
+                        overlay?.invalidate()
+                        attachOverlayWhenGlReady()
+                        applyZoom()
+                        applyVideoStabilization()
+                        applyExposure()
+                    } else {
+                        previewRunning = false
+                        ensurePreview(camera)
+                    }
+                }
+            } catch (e: Exception) {
+                handler.post {
+                    lensSwitching = false
+                    Log.w(TAG, "Не удалось открыть объектив $wanted — останемся на текущем", e)
+                }
             }
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Не удалось открыть объектив $wanted — останемся на текущем", e)
-            false
         }
     }
 
@@ -2653,5 +2667,4 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         const val STATE_AWAITING_NEXT = "state_awaiting_next_set"
     }
 }
-
 
