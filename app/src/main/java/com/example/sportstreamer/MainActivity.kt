@@ -938,6 +938,11 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
             ensurePreview(camera)
         }
         if (previewRunning) {
+            // Объектив мог быть изменён в настройках: применяем до стабилизации и экспозиции.
+            if (camera != null && applyPreferredLens(camera)) {
+                // switchCamera() пересобрал GL — оверлей подключаем заново.
+                overlay?.invalidate()
+            }
             attachOverlayWhenGlReady()
             applyVideoStabilization()
             applyExposure()
@@ -1647,22 +1652,30 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
      * а на ходу это оборвало бы запись. Физическая камера логической открывается
      * отдельным методом библиотеки.
      */
-    private fun applyPreferredLens(camera: RtmpCamera2) {
+    private fun applyPreferredLens(camera: RtmpCamera2): Boolean {
         val wanted = settings.cameraId
-        if (wanted.isBlank()) return
-        if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return
+        if (wanted.isBlank()) return false
+        if (runCatching { camera.currentCameraId }.getOrNull() == wanted) return false
+
+        // На ходу камеру не меняем: пересборка конвейера рвёт эфир и запись.
+        if (camera.isStreaming || isRecordingNow) {
+            Log.i(TAG, "Объектив $wanted применим при следующем запуске сессии")
+            return false
+        }
 
         val lens = CameraLenses.availableLenses(this).firstOrNull { it.id == wanted }
         if (lens == null) {
-            Log.w(TAG, "Выбранный объектив $wanted не найден — остаёмся на текущем")
-            return
+            Log.w(TAG, "Выбранный объектив $wanted не найден — останемся на текущем")
+            return false
         }
-        try {
+        return try {
             if (lens.physical) camera.openPhysicalCamera(wanted) else camera.switchCamera(wanted)
             currentZoom = 1f
             Log.i(TAG, "Объектив: ${lens.label} (id=$wanted, физическая=${lens.physical})")
+            true
         } catch (e: Exception) {
-            Log.w(TAG, "Не удалось открыть объектив $wanted — остаёмся на текущем", e)
+            Log.w(TAG, "Не удалось открыть объектив $wanted — останемся на текущем", e)
+            false
         }
     }
 
