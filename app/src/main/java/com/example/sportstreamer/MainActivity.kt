@@ -1321,9 +1321,13 @@ class MainActivity : AppCompatActivity(), ConnectChecker {
         // Оно общее для эфира и записи — и при эфире с записью, и при записи без эфира.
         val videoHeight = StreamResolution.sanitize(settings.streamHeight)
         val videoWidth = StreamResolution.width(videoHeight)
-        // Широкая камера может не поддерживать выбранное разрешение — берём ближайшее
-        // поддерживаемое, иначе prepareVideo() падает на чужом профиле.
-        val lensSize = CameraLenses.supportedSize(this, settings.cameraId, videoWidth, videoHeight)
+        // Размер берём у камеры, которая РЕАЛЬНО открыта: если выбранная по id не открылась
+        // и сработал откат, энкодер иначе настраивался бы под чужой профиль и падал.
+        val actualCameraId = runCatching { camera.currentCameraId }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: settings.cameraId
+        val lensSize = CameraLenses.supportedSize(this, actualCameraId, videoWidth, videoHeight)
         val encodeWidth = lensSize.width
         val encodeHeight = lensSize.height
         if (encodeWidth != videoWidth || encodeHeight != videoHeight) {
